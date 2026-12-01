@@ -1,0 +1,13 @@
+table,issue,rows,action
+orders,exact duplicate rows,300,dropped
+order_items,exact duplicate rows,499,dropped
+order_items,unit_price placeholder 99999,25,replaced by product list_price
+order_items,quantity = 0,40,line dropped
+order_items,negative freight_value,30,sign removed
+orders,delivered_ts earlier than shipped_ts,50,delivered_ts set to NULL
+orders,orders left without items after dropping quantity-0 lines,23,excluded from value metrics (no order_value)
+payments,orders with no payment record,137,kept; flagged has_payment=False (finance to reconcile)
+reviews,reviews on canceled orders,60,excluded from satisfaction analysis (kept for the complaint analysis)
+products,category spelling variants,125,normalised to canonical label
+customers,city spelling variants (Montréal),1380,normalised
+customers,postal_fsa missing,800,kept as NULL (region still known)
