@@ -1,0 +1,8 @@
+GitHub:
+
+https://github.com/vilsan/AI_Develop_Project/tree/main/Assign_1
+
+Streamlit:
+
+https://a1-aidevelop-project-homework-vilsan.streamlit.app/
+
