@@ -1,0 +1,20 @@
+# Secrets and environment
+.env
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Local data artifacts (bronze, silver, gold sqlite, logs)
+data/
+*.db
+*.parquet
+*.zip
+
+# OS
+.DS_Store
+Thumbs.db

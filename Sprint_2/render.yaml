@@ -1,0 +1,20 @@
+# Render Blueprint — Path B (Containerized Cron Job, replacing GCP Cloud Run Job + Cloud Scheduler)
+# Deploy via Render Dashboard -> Blueprints -> New Blueprint Instance
+# Secrets (MONGODB_URI, DATABASE_URL) are configured in Render Dashboard (sync: false) — never committed to Git.
+
+services:
+  - type: cron
+    name: mobilite-mtl-bixi-etl
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    schedule: "15 6 1 * *"   # 1st of every month at 06:15 UTC
+    dockerCommand: >
+      sh -c "python -m src.download_bixi --seasons 2024 &&
+      python -m src.run_pipeline --season 2024 --month 6"
+    envVars:
+      - key: MONGODB_URI
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: MONGO_DB
+        value: mobilite_bronze
