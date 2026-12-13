@@ -1,0 +1,41 @@
+name: Mobilité Montréal — Monthly BIXI + Weather ETL (Docker)
+
+on:
+  schedule:
+    - cron: "15 6 1 * *"   # 1st of every month at 06:15 UTC
+  workflow_dispatch:       # Allows manual trigger from GitHub Actions tab
+    inputs:
+      season:
+        description: "BIXI season year (e.g. 2024, or 2099 to test gated failure)"
+        required: true
+        default: "2024"
+      month:
+        description: "Month number (4-11)"
+        required: true
+        default: "6"
+
+jobs:
+  run-etl:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build Docker image
+        run: docker build -t mobilite-etl ./Sprint_2
+
+      - name: Run ETL container (download + pipeline)
+        env:
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          MONGO_DB: mobilite_bronze
+          SEASON: ${{ github.event.inputs.season || '2024' }}
+          MONTH: ${{ github.event.inputs.month || '6' }}
+        run: |
+          docker run --rm \
+            -e MONGODB_URI \
+            -e DATABASE_URL \
+            -e MONGO_DB \
+            --entrypoint sh \
+            mobilite-etl \
+            -c "python -m src.download_bixi --seasons $SEASON && python -m src.run_pipeline --season $SEASON --month $MONTH"
