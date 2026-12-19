@@ -1,3 +1,25 @@
+# Mobilité Montréal — Monthly BIXI + Weather ETL (Docker)
+# ---------------------------------------------------------------------------
+# Cloud architecture & integrations (zero secrets committed — injected at runtime):
+#   - Bronze store: MongoDB Atlas (`mobilite_bronze`: file_manifest, weather_raw,
+#                   dq_results, drift_reports, pipeline_runs) via secrets.MONGODB_URI
+#   - Silver layer: Uniform Parquet + pandera quality gates (ephemeral container disk)
+#   - Gold store:   Neon PostgreSQL (`mobilite-montreal`: gold.daily_rides,
+#                   gold.hourly_profile, gold.station_day, gold.weather_daily,
+#                   ops.schema_registry, ops.dq_results, ops.drift_report)
+#                   via secrets.DATABASE_URL
+#   - Primary vs. Alternative scheduler:
+#       This GitHub Actions workflow is the free, zero-credit-card alternative to the
+#       live Render Docker Cron Job (`render.yaml`, service: mobilite-mtl-bixi-etl),
+#       running the exact same Dockerfile on the same `15 6 1 * *` schedule.
+#   - Modes (`workflow_dispatch` -> `mode`):
+#       * `weather` (default, matches live Render 512 MB job): fetches Open-Meteo
+#         monthly weather -> MongoDB Atlas `weather_raw` -> pandera Silver validation
+#         -> delete-insert into Neon PostgreSQL `gold.weather_daily` (~17s).
+#       * `full`: downloads the real BIXI season zip + Open-Meteo weather and runs
+#         `python -m src.run_pipeline --season YYYY --month MM` (pass `season=2099`
+#         to test a gated `exit 1` failure).
+
 name: Mobilité Montréal — Monthly BIXI + Weather ETL (Docker)
 
 on:
@@ -5,8 +27,16 @@ on:
     - cron: "15 6 1 * *"   # 1st of every month at 06:15 UTC
   workflow_dispatch:       # Allows manual trigger from GitHub Actions tab
     inputs:
+      mode:
+        description: "Run mode: 'weather' (matches Render 17s cloud job) or 'full' (BIXI + weather)"
+        required: true
+        default: "weather"
+        type: choice
+        options:
+          - weather
+          - full
       season:
-        description: "BIXI season year (e.g. 2024, or 2099 to test gated failure)"
+        description: "BIXI season year (e.g. 2024, or 2099 in 'full' mode to test gated failure)"
         required: true
         default: "2024"
       month:
@@ -24,18 +54,31 @@ jobs:
       - name: Build Docker image
         run: docker build -t mobilite-etl ./Sprint_2
 
-      - name: Run ETL container (download + pipeline)
+      - name: Run ETL container (MongoDB Atlas + pandera Silver + Neon PostgreSQL)
         env:
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           MONGO_DB: mobilite_bronze
+          MODE: ${{ github.event.inputs.mode || 'weather' }}
           SEASON: ${{ github.event.inputs.season || '2024' }}
           MONTH: ${{ github.event.inputs.month || '6' }}
         run: |
-          docker run --rm \
-            -e MONGODB_URI \
-            -e DATABASE_URL \
-            -e MONGO_DB \
-            --entrypoint sh \
-            mobilite-etl \
-            -c "python -m src.download_bixi --seasons $SEASON && python -m src.run_pipeline --season $SEASON --month $MONTH"
+          if [ "$MODE" = "weather" ]; then
+            docker run --rm \
+              -e MONGODB_URI \
+              -e DATABASE_URL \
+              -e MONGO_DB \
+              -e SEASON \
+              -e MONTH \
+              --entrypoint python \
+              mobilite-etl \
+              -c "import os; from src.bronze import fetch_weather; from src.silver import process_weather, read_silver_weather; from src.gold import build_weather_daily, _delete_insert; y, m = int(os.environ['SEASON']), int(os.environ['MONTH']); d = fetch_weather(y, m); print('bronze weather_raw:', d['year'], d['month']); print('silver:', process_weather(y, m)); n = _delete_insert(build_weather_daily(read_silver_weather()), 'gold.weather_daily', ['season', 'month']); print('gold.weather_daily loaded:', n, 'rows')"
+          else
+            docker run --rm \
+              -e MONGODB_URI \
+              -e DATABASE_URL \
+              -e MONGO_DB \
+              --entrypoint sh \
+              mobilite-etl \
+              -c "python -m src.download_bixi --seasons $SEASON && python -m src.run_pipeline --season $SEASON --month $MONTH"
+          fi

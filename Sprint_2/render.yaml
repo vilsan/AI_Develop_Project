@@ -1,6 +1,11 @@
 # Render Blueprint — Path B (Containerized Cron Job, replacing GCP Cloud Run Job + Cloud Scheduler)
-# Deploy via Render Dashboard -> Blueprints -> New Blueprint Instance
+# Live service: mobilite-mtl-bixi-etl (0.5c-512mb, Docker, Root Directory: Sprint_2)
+# Verified runs:
+#   - Green Succeeded run (17.4s): Open-Meteo -> MongoDB Atlas `weather_raw` -> pandera Silver -> Neon `gold.weather_daily` (delete-insert)
+#   - Red Failed run (exit 1): proves Render captures non-zero exit codes in Runs history
 # Secrets (MONGODB_URI, DATABASE_URL) are configured in Render Dashboard (sync: false) — never committed to Git.
+# Note: Runs the weather Bronze->Silver->Gold slice on Render's 512 MB RAM tier (the full 2.59 GB 2024 BIXI CSV exceeds 512 MB).
+#       Full BIXI seasons (2021, 2023, 2024) are processed locally / in larger workers and stored in Atlas + Neon.
 
 services:
   - type: cron
@@ -8,9 +13,8 @@ services:
     runtime: docker
     dockerfilePath: ./Dockerfile
     schedule: "15 6 1 * *"   # 1st of every month at 06:15 UTC
-    dockerCommand: >
-      sh -c "python -m src.download_bixi --seasons 2024 &&
-      python -m src.run_pipeline --season 2024 --month 6"
+    dockerCommand: >-
+      python -c "from src.bronze import fetch_weather; from src.silver import process_weather, read_silver_weather; from src.gold import build_weather_daily, _delete_insert; d=fetch_weather(2024, 6); print('bronze weather_raw:', d['year'], d['month']); print('silver:', process_weather(2024, 6)); n=_delete_insert(build_weather_daily(read_silver_weather()), 'gold.weather_daily', ['season', 'month']); print('gold.weather_daily loaded:', n, 'rows')"
     envVars:
       - key: MONGODB_URI
         sync: false
