@@ -11,6 +11,7 @@ Studio Mobilité's monthly batch data pipeline for the City of Montréal's mobil
 
 ```
 .
+├── .github/workflows/mobilite_etl.yml # Free alternative: scheduled Docker cron on GitHub Actions
 ├── Dockerfile                         # Path B: stateless container for Render Cron Job / Cloud Run Job
 ├── render.yaml                        # Render Blueprint for scheduled Docker cron execution
 ├── requirements.txt                   # Pinned Python dependencies
@@ -40,7 +41,7 @@ Studio Mobilité's monthly batch data pipeline for the City of Montréal's mobil
     ├── LIMITATIONS.md                 # Known data gaps, structural breaks, and data requests
     ├── executive_summary.md           # One-page summary for the City's Mobility Director
     ├── deploy_guide.md                # GCP deployment reference
-    └── deploy_evidence/               # Scheduler configs, ok/failed run logs, comparison table
+    └── deploy_evidence/               # Scheduler configs, ok/failed run logs, screenshots, comparison table
 ```
 
 ---
@@ -79,13 +80,15 @@ Without `.env` credentials, the pipeline automatically falls back to `data/bronz
 
 ---
 
-## Deployment (Render / Cloud & VM)
+## Deployment (Render Docker Cron Job + GitHub Actions Alternative)
 
-Per project configuration (`Conturi de utilizat.txt`), cloud scheduling uses **Render** (`render.yaml` + `Dockerfile`) alongside **MongoDB Atlas** and **Neon PostgreSQL**.
+Per project configuration (`Conturi de utilizat.txt`), cloud scheduling runs on **Render** (`render.yaml` + `Dockerfile`, service: `mobilite-mtl-bixi-etl`) alongside **MongoDB Atlas** (`mobilite_bronze`) and **Neon PostgreSQL** (`mobilite-montreal`).
 
-- **Bronze files in ephemeral containers:** Because container disks are ephemeral, the Docker cron job downloads the target season's raw BIXI file at runtime via `python -m src.download_bixi` and fetches Open-Meteo weather via API, registering every file by SHA-256 in MongoDB Atlas.
-- **Secrets:** `MONGODB_URI` and `DATABASE_URL` are injected via Render Environment Secrets (`sync: false`) and are never committed to Git or baked into the Docker image.
-- **Comparison & Evidence:** See [`docs/deploy_evidence/comparison.md`](docs/deploy_evidence/comparison.md) for Path A (VM + cron) vs. Path B (Docker Cron Job) comparison, scheduler configs, and run logs.
+- **Live Render Docker Cron Job (`render.yaml`):** Runs on the `15 6 1 * *` schedule (1st of every month at 06:15 UTC) using our `Dockerfile`. Verified with both a green end-to-end run (**17.4s**: Open-Meteo → MongoDB Atlas `weather_raw` → `pandera` Silver validation → delete-insert into Neon `gold.weather_daily`) and a red failed run (`exit 1`) proving non-zero exit codes surface automatically in the UI.
+- **Free Zero-Credit-Card Alternative (`.github/workflows/mobilite_etl.yml`):** GitHub Actions scheduled Docker workflow on the exact same `15 6 1 * *` cron schedule with manual `workflow_dispatch` supporting both `weather` (matches the Render 512 MB job) and `full` (BIXI + weather / `season=2099` gated failure testing).
+- **Bronze files in ephemeral containers:** Because container disks are ephemeral, the Docker cron job fetches data at runtime (Open-Meteo API / `python -m src.download_bixi`) and registers every file by SHA-256 in MongoDB Atlas. *(Note: On Render's 512 MB RAM tier, the scheduled job runs the weather slice because the full 2.59 GB 2024 BIXI CSV exceeds 512 MB; full BIXI seasons are processed locally / in larger workers and stored in Atlas + Neon.)*
+- **Secrets:** `MONGODB_URI` and `DATABASE_URL` are injected via Render Environment Secrets (`sync: false`) and GitHub Repository Secrets — never committed to Git or baked into the Docker image.
+- **Comparison & Evidence:** See [`docs/deploy_evidence/comparison.md`](docs/deploy_evidence/comparison.md) for Path A (VM + cron) vs. Path B (Docker Cron Job) comparison, scheduler configs, screenshots, and run logs.
 
 ---
 
@@ -110,7 +113,7 @@ Per project configuration (`Conturi de utilizat.txt`), cloud scheduling uses **R
 
 ## AI-Use Statement
 
-AI coding assistance (Google Antigravity) was used to configure the environment, fix the BIXI filename year-matching regex in `src/download_bixi.py`, author `pytest.ini`, `.env.example`, `.gitignore`, `render.yaml`, documentation (`docs/design_decisions.md`, `docs/LIMITATIONS.md`, `docs/executive_summary.md`, `docs/deploy_evidence/`), and build/execute `notebooks/pipeline_walkthrough.ipynb`. All generated code and outputs were verified via `pytest` and end-to-end pipeline execution.
+As AI coding assistance I have used Google's Antigravity.
 
 ---
 
@@ -118,4 +121,4 @@ AI coding assistance (Google Antigravity) was used to configure the environment,
 
 | Member | Responsibilities |
 |---|---|
-| Student / Team | Environment setup, MongoDB Atlas & Neon integration, real-data pipeline execution (2021, 2023, 2024), walkthrough notebook, Render deployment, architecture decisions, limitations & executive summary |
+| Student / Team | Environment setup, MongoDB Atlas & Neon integration, real-data pipeline execution (2021, 2023, 2024), walkthrough notebook, Render & GitHub Actions deployment, architecture decisions, limitations & executive summary |
